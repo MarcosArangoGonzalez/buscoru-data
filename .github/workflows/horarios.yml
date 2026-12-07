@@ -1,0 +1,31 @@
+name: Horarios
+
+on:
+  schedule:
+    - cron: '30 4 * * 1,4' # lunes y jueves, 04:30 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Descargar y compactar GTFS (Tranvías + Xunta)
+        run: node scripts/update-gtfs.mjs
+      - name: Comprimir y generar metadatos
+        run: |
+          gzip -9 -k data/gtfs.json
+          node -e "const d=JSON.parse(require('fs').readFileSync('data/gtfs.json','utf8'));require('fs').writeFileSync('data/meta.json',JSON.stringify({generated:d.generated,validFrom:d.validFrom,validTo:d.validTo,trips:d.trips.length,stops:d.stops.length}))"
+          cat data/meta.json
+      - name: Publicar en la release "data"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view data >/dev/null 2>&1 || gh release create data --title "Horarios" --notes "Horarios GTFS compactados (Tranvías da Coruña + Xunta de Galicia, área de A Coruña) para BusCoru. Fuente: NAP del Ministerio de Transportes vía Mobility Database."
+          gh release upload data data/gtfs.json.gz data/meta.json --clobber
